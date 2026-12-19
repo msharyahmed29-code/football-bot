@@ -15,6 +15,12 @@ COMPETITIONS = "PL,PD,SA,BL1,FL1,CL"
 MAX_NEWS_PER_RUN = 5
 STATE_FILE = "seen.json"
 
+BLOCKED = [
+    "quiz", "quizzes", "podcast", "watch:", "listen:", "live:", "newsletter",
+    "mental health", "suicide", "how to watch", "tv guide", "fantasy",
+    "betting", "odds", "tips:", "predictions", "wordle",
+]
+
 
 def load_state():
     try:
@@ -35,6 +41,24 @@ def get(url, headers=None):
     req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0", **(headers or {})})
     with urllib.request.urlopen(req, timeout=30) as r:
         return r.read()
+
+
+def blocked(title):
+    t = title.lower()
+    return any(w in t for w in BLOCKED)
+
+
+def translate(text):
+    try:
+        q = urllib.parse.urlencode({
+            "client": "gtx", "sl": "auto", "tl": "ar", "dt": "t", "q": text,
+        })
+        data = json.loads(get("https://translate.googleapis.com/translate_a/single?" + q))
+        out = "".join(part[0] for part in data[0] if part and part[0])
+        return out.strip() or text
+    except Exception as e:
+        print("translate error", e)
+        return text
 
 
 def send(text):
@@ -83,12 +107,17 @@ def main():
     state, first_run = load_state()
     seen_news, seen_matches = set(state["news"]), set(state["matches"])
 
-    new_items = [(l, t) for l, t in fetch_news() if l not in seen_news]
+    all_items = [(l, t) for l, t in fetch_news() if l not in seen_news]
+    new_items = [(l, t) for l, t in all_items if not blocked(t)]
+    for l, t in all_items:
+        if blocked(t):
+            state["news"].append(l)
     for link, title in new_items:
         state["news"].append(link)
     if not first_run:
         for link, title in new_items[:MAX_NEWS_PER_RUN]:
-            send(f"⚽ <b>{html.escape(title)}</b>\n\n🔗 <a href=\"{html.escape(link)}\">المصدر</a>")
+            title_ar = translate(title)
+            send(f"⚽ <b>{html.escape(title_ar)}</b>\n\n🔗 <a href=\"{html.escape(link)}\">المصدر</a>")
 
     for m in fetch_results():
         mid = str(m["id"])
